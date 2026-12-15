@@ -192,3 +192,42 @@ def test_cache_has_states_nu_lines(engine, tmp_path):
     assert not cache_has_states_nu_lines(mgr, cache_file)  # old cache
     mgr.add_metadata(cache_file, NU_LINES_SOURCE_METADATA)
     assert cache_has_states_nu_lines(mgr, cache_file)
+
+
+@pytest.mark.fast
+def test_broadening_from_recipes_half_integer_signed_m0():
+    """Half-integer J (e.g. 16O-1H__air.broad): m = -0.5 and +0.5 are distinct
+    table entries, and the result does not depend on the table row order"""
+    import pandas as pd
+
+    from radis.api.exomolapi import broadening_from_recipes
+
+    m0 = pd.DataFrame(
+        {
+            "code": ["m0"] * 6,
+            "alpha_ref": [0.0790, 0.0785, 0.0780, 0.0775, 0.0770, 0.0765],
+            "n_Texp": [0.70, 0.69, 0.68, 0.67, 0.66, 0.65],
+            "jlower": [-1.5, -0.5, 0.5, 1.5, 2.5, -2.5],
+        }
+    )
+    #               Q(0.5) R(0.5) P(1.5) Q(1.5) R(1.5) P(0.5)->m=-0.5
+    jlower = np.array([0.5, 0.5, 1.5, 1.5, 1.5, 0.5])
+    jupper = np.array([0.5, 1.5, 0.5, 1.5, 2.5, -0.5])
+    # m:                0.5   1.5   -1.5   1.5   2.5   -0.5
+    expected = [0.0780, 0.0775, 0.0790, 0.0775, 0.0770, 0.0785]
+    for order in (m0, m0.iloc[::-1], m0.sample(frac=1, random_state=0)):
+        alpha_ref, n_Texp = broadening_from_recipes(order, jlower, jupper)
+        np.testing.assert_allclose(alpha_ref, expected)
+        np.testing.assert_allclose(n_Texp, [0.68, 0.67, 0.70, 0.67, 0.66, 0.69])
+
+    # |m| tables with half-integer m
+    m0_abs = pd.DataFrame(
+        {
+            "code": ["m0"] * 3,
+            "alpha_ref": [0.08, 0.07, 0.06],
+            "n_Texp": [0.5] * 3,
+            "jlower": [0.5, 1.5, 2.5],
+        }
+    )
+    alpha_ref, _ = broadening_from_recipes(m0_abs, jlower, jupper)
+    np.testing.assert_allclose(alpha_ref, [0.08, 0.07, 0.07, 0.07, 0.06, 0.08])
